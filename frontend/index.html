@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Realtime AI Chat</title>
+
+<style>
+:root {
+  --bg: #f0f2f5;
+  --panel: #ffffff;
+  --user: #e8f0fe;
+  --ai: #f1f3f4;
+  --primary: #1a73e8;
+  --text: #222;
+  --muted: #777;
+}
+
+[data-theme="dark"] {
+  --bg: #121212;
+  --panel: #1e1e1e;
+  --user: #1a3d7c;
+  --ai: #2a2a2a;
+  --text: #eee;
+  --muted: #aaa;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  font-family: Inter, system-ui, sans-serif;
+  background: var(--bg);
+  max-width: 760px;
+  margin: auto;
+  height: 95vh;
+  display: flex;
+  flex-direction: column;
+  color: var(--text);
+}
+
+header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 12px;
+}
+
+h3 { margin: 0; }
+
+.toggle {
+  cursor: pointer;
+  font-size: 13px;
+  opacity: 0.7;
+}
+
+#chat {
+  flex: 1;
+  background: var(--panel);
+  border-radius: 14px;
+  padding: 16px;
+  overflow-y: auto;
+  box-shadow: 0 6px 20px rgba(0,0,0,.12);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.msg {
+  display: flex;
+  gap: 10px;
+  max-width: 80%;
+}
+
+.msg.user { align-self: flex-end; flex-direction: row-reverse; }
+.msg.ai { align-self: flex-start; }
+
+.avatar {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+}
+
+.bubble {
+  padding: 12px 16px;
+  border-radius: 18px;
+  position: relative;
+  animation: fade .2s ease;
+}
+
+.user .bubble { background: var(--user); }
+.ai .bubble { background: var(--ai); }
+
+.actions {
+  position: absolute;
+  top: -18px;
+  right: 8px;
+  font-size: 11px;
+  display: none;
+  gap: 6px;
+}
+
+.msg.ai:hover .actions { display: flex; }
+
+.actions span {
+  cursor: pointer;
+  opacity: 0.6;
+}
+
+.timestamp {
+  font-size: 10px;
+  color: var(--muted);
+  margin-top: 6px;
+  text-align: right;
+}
+
+.typing {
+  font-style: italic;
+  opacity: .6;
+}
+
+.date {
+  text-align: center;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+#controls {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+input {
+  flex: 1;
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid #ccc;
+  outline: none;
+}
+
+button {
+  padding: 12px 18px;
+  border-radius: 10px;
+  background: var(--primary);
+  border: none;
+  color: white;
+  cursor: pointer;
+}
+
+@keyframes fade {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; }
+}
+</style>
+</head>
+
+<body>
+
+<header>
+  <h3>Realtime AI Chat</h3>
+  <div class="toggle" onclick="toggleTheme()">🌙 Toggle</div>
+</header>
+
+<div id="chat"></div>
+
+<div id="controls">
+  <input id="msg" placeholder="Ask something..." />
+  <button onclick="send()">Send</button>
+</div>
+
+<script>
+const chat = document.getElementById("chat");
+const input = document.getElementById("msg");
+
+const ws = new WebSocket("ws://localhost:8000/ws/session/test-session");
+
+let currentAI = null;
+let lastDate = "";
+
+ws.onmessage = (e) => {
+  if (!currentAI) return;
+  currentAI.textContent += e.data;
+  chat.scrollTop = chat.scrollHeight;
+};
+
+input.addEventListener("keydown", e => {
+  if (e.key === "Enter" && !e.shiftKey) {
+    e.preventDefault();
+    send();
+  }
+});
+
+function addDate() {
+  const d = new Date().toDateString();
+  if (d !== lastDate) {
+    lastDate = d;
+    const div = document.createElement("div");
+    div.className = "date";
+    div.textContent = d;
+    chat.appendChild(div);
+  }
+}
+
+function addMessage(sender) {
+  addDate();
+
+  const msg = document.createElement("div");
+  msg.className = `msg ${sender}`;
+
+  const avatar = document.createElement("img");
+  avatar.className = "avatar";
+  avatar.src = sender === "user"
+    ? "https://cdn-icons-png.flaticon.com/512/1946/1946429.png"
+    : "https://cdn-icons-png.flaticon.com/512/4712/4712031.png";
+
+  const bubble = document.createElement("div");
+  bubble.className = "bubble";
+
+  const content = document.createElement("div");
+  bubble.appendChild(content);
+
+  if (sender === "ai") {
+    const actions = document.createElement("div");
+    actions.className = "actions";
+    actions.innerHTML = `<span onclick="copy(this)">📋</span>`;
+    bubble.appendChild(actions);
+  }
+
+  msg.append(avatar, bubble);
+  chat.appendChild(msg);
+
+  chat.scrollTop = chat.scrollHeight;
+  return { content, bubble };
+}
+
+function finalizeTimestamp(bubble) {
+  const ts = document.createElement("div");
+  ts.className = "timestamp";
+  ts.textContent = new Date().toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'});
+  bubble.appendChild(ts);
+}
+
+function send() {
+  const text = input.value.trim();
+  if (!text) return;
+
+  const u = addMessage("user");
+  u.content.textContent = text;
+  finalizeTimestamp(u.bubble);
+
+  input.value = "";
+
+  const a = addMessage("ai");
+  a.content.innerHTML = `<span class="typing">AI is typing…</span>`;
+  currentAI = a.content;
+
+  ws.send(text);
+
+  setTimeout(() => {
+    a.content.textContent = "";
+    finalizeTimestamp(a.bubble);
+  }, 200);
+}
+
+function copy(el) {
+  navigator.clipboard.writeText(
+    el.closest(".bubble").innerText
+  );
+}
+
+function toggleTheme() {
+  const t = document.body.dataset.theme === "dark" ? "" : "dark";
+  document.body.dataset.theme = t;
+}
+</script>
+
+</body>
+</html>
